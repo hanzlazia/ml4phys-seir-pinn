@@ -1,0 +1,6 @@
+results/E*/
+results/_*
+__pycache__/
+*.pyc
+raw.zip
+~$*
