@@ -27,6 +27,7 @@ Can a neural network that has to obey the SEIR equations learn an outbreak from 
 | `results/all_results.csv` | Summary of all 1,250 training runs (one row per run) |
 | `build/result_figs.py` | Every result figure in the slides (`figs/results/`), from the results |
 | `build/make_architecture.py` | Architecture figure (`figs/results/model_architecture.png`) |
+| `build/make_architecture_inverse.py` | Architecture of the inverse problem (`figs/results/model_architecture_inverse.png`) |
 | `build/make_figs.py` | Explanatory figures (SEIR flow, observed vs hidden, why a PINN, QR code) |
 | `build/make_deck.py` | Builds the slide deck from the figures |
 | `run_all.sh` | Reruns the full study (8 GPU + 4 CPU workers) |
@@ -54,6 +55,7 @@ curl -L -o raw.zip https://github.com/hanzlazia/ml4phys-seir-pinn/releases/downl
 unzip raw.zip -d results/          # gives results/E1_main ... results/E5_real
 python build/result_figs.py        # -> figs/results/*.png (all result figures)
 python build/make_architecture.py  # -> figs/results/model_architecture.png
+python build/make_architecture_inverse.py  # -> figs/results/model_architecture_inverse.png
 python build/make_figs.py https://github.com/hanzlazia/ml4phys-seir-pinn   # -> figs/*.png
 python build/make_deck.py          # -> slides/SEIR_PINN_Hanzla_ML4Physics.pptx
 ```

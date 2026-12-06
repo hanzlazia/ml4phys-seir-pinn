@@ -208,6 +208,16 @@ wide("Result: the PINN reproduces the epidemic curve", P("fig_forward_wirep.png"
      "Forward problem: beta, sigma, gamma known, the network learns S, E, I, R from the equations. Median relative L2 error over "
      "ten seeds.", B, fig_h=3.4)
 
+# ═══════════════════════════════════════════════ 7b inverse architecture
+side("Inverse problem: only I(t) is given, β and γ are learned", P("model_architecture_inverse.png"),
+     "Same network. Red dots: the only data.  Red box i(τ): the only output compared with data.", [
+         "Data: only I(t), one point every 2 days, with 0, 5 or 10 % noise; S, E, R never given",
+         "β, γ unknown: two extra trainable numbers, start at **0.2 and 0.1** (not the truth)",
+         "Data loss: only i(t) vs the dots;  physics loss: all four SEIR equations with the current β, γ",
+         "One optimiser updates the weights **and** β, γ; after training read β, γ and S, E, R"],
+     "Only the correct beta and gamma let the network both fit I(t) and satisfy the equations, so training finds them. "
+     "sigma and the starting values are known. 2,000 uniform collocation points.", B, fig_w=8.0, size=16)
+
 # ═══════════════════════════════════════════════ 8 inverse result
 wide("Result: from I(t) alone, the PINN finds β and the hidden S, R", P("fig_inverse_reconstruction.png"),
      "Only the middle curve is given to the network.  Black: truth.  Blue: WIRE-P.  Grey dotted: tanh.", [
