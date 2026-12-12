@@ -4,3 +4,5 @@ __pycache__/
 *.pyc
 raw.zip
 ~$*
+results_quick/
+figs/quick/

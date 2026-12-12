@@ -26,6 +26,19 @@ prs.slide_width, prs.slide_height = Inches(13.333), Inches(7.5)
 BLANK = prs.slide_layouts[6]
 _n = [0]
 F = lambda n: os.path.join(FIG, n)
+
+# failed inverse runs (beta error > 50 %) per activation and physics weight, read from the results table
+import pandas as _pd
+_df = _pd.read_csv(os.path.join(ROOT, "results", "all_results.csv"))
+def FAILS(exp, act):
+    s = _df[(_df.exp == exp) & (_df.act == act)]
+    assert len(s) == 90, f"{exp} {act}: {len(s)} runs in results/all_results.csv, expected 90"
+    return int((s.beta_err > 50).sum())
+def MED_BETA(exp, act, ok_only=True):
+    s = _df[(_df.exp == exp) & (_df.act == act)]
+    assert len(s) == 90, f"{exp} {act}: {len(s)} runs in results/all_results.csv, expected 90"
+    s = s[s.beta_err <= 50] if ok_only else s
+    return float(s.beta_err.median())
 P = lambda n: os.path.join(FIG, "results", n)
 
 
@@ -204,18 +217,19 @@ wide("Result: the PINN reproduces the epidemic curve", P("fig_forward_wirep.png"
      "Black: exact ODE solution.  Blue dashed: our WIRE-P PINN.", [
          "The two curves lie on top of each other for all three diseases",
          "Median error over 10 seeds: **0.05 %** (Hantavirus), **0.17 %** (SARS-2003, COVID-19)",
-         "Slow and fast epidemics with the same network and the same training"],
-     "Forward problem: beta, sigma, gamma known, the network learns S, E, I, R from the equations. Median relative L2 error over "
-     "ten seeds.", B, fig_h=3.4)
+         "Here the network also gets 24 exact samples of S, E, I, R: a benchmark of fit + physics, not a pure ODE solve"],
+     "Forward problem: beta, sigma, gamma known; loss = equations + 24 noise-free anchor points of all four compartments. "
+     "Plotted seed 42 (first seed of the list; for COVID-19 it is the best of 10). Median relative L2 error over ten seeds.", B, fig_h=3.4)
 
 # ═══════════════════════════════════════════════ 7b inverse architecture
 side("Inverse problem: only I(t) is given, β and γ are learned", P("model_architecture_inverse.png"),
      "Same network. Red dots: the only data.  Red box i(τ): the only output compared with data.", [
          "Data: only I(t), one point every 2 days, with 0, 5 or 10 % noise; S, E, R never given",
-         "β, γ unknown: two extra trainable numbers, start at **0.2 and 0.1** (not the truth)",
+         "β, γ unknown: two extra trainable numbers, start at **0.2 and 0.1** for every disease (for SARS-2003 γ = 0.1 is the true value)",
          "Data loss: only i(t) vs the dots;  physics loss: all four SEIR equations with the current β, γ",
          "One optimiser updates the weights **and** β, γ; after training read β, γ and S, E, R"],
      "Only the correct beta and gamma let the network both fit I(t) and satisfy the equations, so training finds them. "
+     "Initial guess error: beta 25 to 43 percent, gamma 40 percent (0 for SARS-2003). "
      "sigma and the starting values are known. 2,000 uniform collocation points.", B, fig_w=8.0, size=16)
 
 # ═══════════════════════════════════════════════ 8 inverse result
@@ -224,7 +238,8 @@ wide("Result: from I(t) alone, the PINN finds β and the hidden S, R", P("fig_in
          "WIRE-P: β error **3.9 %**, hidden S(t) and R(t) on the true curve",
          "Over all runs: median β error **2.5 %** (clean data), **12 %** (10 % noise)",
          "But tanh fits I(t) just as well and still gets β completely wrong → **does the activation matter?**"],
-     "COVID-19, 5 percent noise, seed 7. The tanh run is the bridge to part 3: it fits the data perfectly but beta goes to zero.",
+     "COVID-19, 5 percent noise, seed 7: the first seed of the list where tanh collapsed and WIRE-P did not (tanh collapsed in "
+     "6 of 10 seeds here). The tanh run is the bridge to part 3: it fits the data perfectly but beta goes to zero.",
      B, fig_h=3.5)
 
 # ═══════════════════════════════════════════════ 9 fair test
@@ -240,14 +255,15 @@ table(s, 0.75, 3.05, [1.2, 8.0, 1.5], [
     ["E3", "smaller network", "120"],
     ["E4", "inverse problem: find β, γ from I(t)", "450"],
     ["E5", "real data: 1978 boarding-school influenza", "110"],
-    ["", "**total**", "**1,250**"]], size=15, rowh=0.47, left=2)
+    ["E6", "E4 again with a stronger physics term (fairness check)", "270"],
+    ["", "**total**", "**1,520**"]], size=15, rowh=0.42, left=2)
 
 # ═══════════════════════════════════════════════ 10 forward comparison
 wide("Forward problem: WIRE-P has the lowest error on 2 of 3 diseases", P("fig_forest_ratio.png"),
      "Each dot = error of WIRE-P ÷ error of another activation.  Left of 1 = WIRE-P is better.", [
          "Blue: WIRE-P clearly better,  grey: no real difference,  red: WIRE-P worse",
          "Hantavirus and COVID-19: about **1.7 ×** lower error than tanh",
-         "SARS-2003: sigmoid is better. A small gain, not the main result"],
+         "SARS-2003: sigmoid is better; WIRE-P only 5th of 11 by median (grey ones: no real difference)"],
      "Error ratio with a 95 percent bootstrap interval over ten seeds.", C, fig_h=3.7, size=16)
 
 # ═══════════════════════════════════════════════ 11 training loss
@@ -259,51 +275,71 @@ wide("Training loss: WIRE-P reaches a lower final loss", P("fig_loss_wirep_morle
      "Total training loss of the forward problem, mean across seeds with one standard deviation shaded.", C, fig_h=3.65, size=16)
 
 # ═══════════════════════════════════════════════ 12 inverse comparison
-side("Inverse problem: the activation decides success", P("fig_failure_rate.png"),
+side("Inverse problem: with the default loss, the activation decides success", P("fig_failure_rate.png"),
      "Bar = % of runs where β ended more than 50 % wrong.", [
-         "Failed runs out of 90:\n**WIRE-P 3**,  MV-Morlet 51,  tanh 54,  sigmoid 60",
+         "Failed runs out of 90:\n**WIRE-P 3**,  WIRE-P-A 6,  MV-Morlet 51,  tanh 54,  sigmoid 60",
          "Others fail even with clean data (blue bars): not a noise problem",
-         "Fisher exact test: p < 10⁻¹⁵ for each pair"],
+         "Fisher exact test vs WIRE-P: p < 10⁻¹⁵ for MV-Morlet, tanh, sigmoid (WIRE-P-A: p = 0.5)",
+         "Same picture with a 20 % threshold (WIRE-P 9, others 54 – 62); γ fails in 9 of 90 for WIRE-P",
+         "98 of 114 failed tanh / sigmoid runs collapse to β ≈ 0: they fit I(t) and ignore the equations"],
      "3 diseases x 3 noise levels x 10 seeds per activation. Failed tanh runs collapse to beta near zero while still fitting I(t).",
      C, fig_w=7.4)
+
+# ═══════════════════════════════════════════════ 13b fairness check (E6)
+side("Fairness check: a stronger physics term rescues tanh", P("fig_physics_weight.png"),
+     "Grey: physics weight 1 (previous slide).  Blue: physics weight 100.  Bar = % of 90 runs with β more than 50 % wrong.", [
+         f"Physics weight 1 → 100: failed runs **WIRE-P {FAILS('E4_inverse', 'WIRE-P')} → {FAILS('E6_inverse_w100', 'WIRE-P')}**,  "
+         f"tanh {FAILS('E4_inverse', 'Tanh')} → {FAILS('E6_inverse_w100', 'Tanh')},  "
+         f"sigmoid {FAILS('E4_inverse', 'Sigmoid')} → {FAILS('E6_inverse_w100', 'Sigmoid')}",
+         f"Median β error of successful runs: WIRE-P {MED_BETA('E4_inverse', 'WIRE-P'):.1f} % → {MED_BETA('E6_inverse_w100', 'WIRE-P'):.1f} %,  "
+         f"tanh → {MED_BETA('E6_inverse_w100', 'Tanh'):.1f} %",
+         "Tanh: the collapse came mostly from the weak physics term. Sigmoid still fails. Only WIRE-P has (almost) no failures at both weights (tanh 11 vs 0: p < 0.001)"],
+     "Same 90 settings as the previous slide, only the physics weight changed from 1 to 100.", C, fig_w=7.4)
 
 # ═══════════════════════════════════════════════ 13 real data
 s = slide("Real outbreak: 1978 boarding-school influenza",
           "763 pupils, 14 daily counts; train on days 1 to 10, forecast 11 to 14; beta, sigma, gamma all learned. WIRE-P lands on the "
-          "least-squares solution (R0 about 13). tanh and Morlet find another solution (R0 3.9). No method forecasts the tail well.", C)
+          "least-squares solution in 9 of 10 seeds (R0 14.2 vs 13.4). tanh and Morlet find another solution (R0 3.9, sigma about 1,000). "
+          "SIREN forecasts best but fits worse. The ODE re-integrated with WIRE-P's rates has RMSE fit 14.3, worse than least squares 11.9. "
+          "No method forecasts the tail well.", C)
 pic(s, P("fig_real_boarding_school.png"), 0.45, 1.55, w=6.9, h=4.95)
 caption(s, 0.45, 6.55, 6.9, "Dots: real daily counts.  Lines: model fits and forecast.")
 table(s, 7.75, 1.75, [2.1, 1.05, 1.15, 0.8], [
     ["Median of 10 seeds", "RMSE fit", "RMSE fcst", "R₀"],
     ["Least squares", "11.9", "28.6", "13.4"],
-    ["WIRE-P", "11.6", "28.6", "13.2"],
+    ["WIRE-P", "11.3", "29.0", "14.2"],
+    ["Fourier", "11.3", "29.0", "14.2"],
+    ["SIREN", "14.2", "18.4", "10.2"],
     ["MV-Morlet", "14.1", "24.2", "3.9"],
-    ["tanh", "14.0", "24.5", "3.9"]], size=14, rowh=0.46, hl=2)
-bullets(s, 7.75, 4.45, 5.1, 2.5, ["WIRE-P finds the same answer as least squares (R₀ ≈ 13)",
+    ["tanh", "14.0", "24.6", "3.9"]], size=14, rowh=0.46, hl=2)
+bullets(s, 7.75, 5.1, 5.1, 2.1, ["R₀ of WIRE-P near least squares (14 vs 13, 9 of 10 seeds); Fourier and WIRE-P-A too",
                                   "**Limit:** one small data set; no method forecasts the last 4 days well"], size=15, space=10)
 
 # ═══════════════════════════════════════════════ 14 conclusions
 s = slide("Conclusions", "Main evidence is the inverse problem. State the limits before being asked.", D)
-cols = [("What we showed", BLUE, ["A PINN finds β, γ and the hidden S, E, R from noisy I(t) alone",
-                                  "With the same network, the activation decides success: 3 vs 51 – 60 failures of 90",
-                                  "WIRE-P matches least squares on real 1978 data"]),
-        ("Limits", RED, ["WIRE-P is 3.3 × slower to train than tanh",
-                         "Not best on every disease (SARS: sigmoid)",
+cols = [("What we showed", BLUE, ["A PINN finds β, γ and the hidden S, E, R from noisy I(t) alone (WIRE-P: β wrong in 3, γ in 9 of 90 runs)",
+                                  "Physics weight 1: the activation decides success, 3 vs 51 – 60 failures of 90",
+                                  f"Physics weight 100: WIRE-P {FAILS('E6_inverse_w100', 'WIRE-P')}, tanh {FAILS('E6_inverse_w100', 'Tanh')}, "
+                                  f"sigmoid {FAILS('E6_inverse_w100', 'Sigmoid')} failures of 90",
+                                  "Real 1978 data: R₀ near least squares (also Fourier, WIRE-P-A)"]),
+        ("Limits", RED, ["WIRE-P is 3 – 8 × slower than tanh (5.7 × on the same CPU)",
+                         "Not best on every disease (SARS-2003: 5th of 11)",
+                         f"With physics weight 100, tanh also works ({90-FAILS('E6_inverse_w100', 'Tanh')} of 90 runs)",
                          "Least squares is still better on this small, known model"]),
-        ("Next", NAVY, ["Why do tanh / sigmoid collapse to β → 0?",
+        ("Next", NAVY, ["Why does a weak physics term let tanh / sigmoid collapse to β → 0?",
                         "More real outbreaks: COVID-19, measles, Ebola",
                         "Same method for DNA-degradation kinetics"])]
 for k, (t, col, pts) in enumerate(cols):
     x = 0.65 + k * 4.15
     text(s, x, 1.65, 3.9, 0.5, t, size=22, bold=True, color=col)
-    bullets(s, x, 2.4, 3.8, 4.4, pts, size=16, space=16)
+    bullets(s, x, 2.4, 3.8, 4.6, pts, size=14, space=10)
 
 # ═══════════════════════════════════════════════ 15 thank you
 s = slide("Thank you", "Repository has the slides, code, data instructions and one command per figure.")
 text(s, 0.75, 1.6, 7, 0.45, "Reproduce the figures", size=19, bold=True, color=NAVY)
-text(s, 0.95, 2.2, 7, 1.3, ["git clone https://" + REPO_URL, "pip install -r requirements.txt", "python build/reproduce_key_figure.py"],
+text(s, 0.95, 2.2, 7, 1.3, ["git clone https://" + REPO_URL, "pip install -r requirements.txt", "python reproduce.py numbers", "python reproduce.py figures"],
      size=14, font="Consolas")
-bullets(s, 0.75, 3.7, 7.0, 3.0, ["**Code:** PyTorch, float64; one worker script runs all 1,250 jobs",
+bullets(s, 0.75, 3.7, 7.0, 3.0, ["**Code:** PyTorch, float64; one worker script runs all 1,520 jobs",
                                  "**Data:** synthetic SEIR made by the code; 1978 counts are public (BMJ 1978;1:587)",
                                  "**Results:** per-run files; every number on the slides is traceable"], size=15, space=10)
 pic(s, F("qr.png"), 9.2, 1.6, w=2.7)
@@ -311,10 +347,10 @@ text(s, 8.2, 4.45, 4.7, 0.4, REPO_URL, size=13, bold=True, color=NAVY, align=PP_
 text(s, 8.2, 5.2, 4.7, 0.8, "Questions?", size=30, bold=True, color=BLUE, align=PP_ALIGN.CENTER)
 
 # ═══════════════════════════════════════════════ backup slides (only if asked)
-s = slide("Hyper-parameters (identical for every activation)", part="Backup")
+s = slide("Hyper-parameters (identical for every activation)", "Not tuned per activation. Physics weight: 1 in E4, 100 in E6, 1,000 for the real data.", part="Backup")
 table(s, 0.75, 1.6, [2.6, 9.4], [
     ["Item", "Value"],
-    ["Network", "1 → 64 → 64 → 64 → 64 → 4, Xavier normal init, softmax output, IC gate τ₀ = 0.05"],
+    ["Network", "1 → 64 → 64 → 64 → 64 → 4, Xavier normal init (SIREN, Fourier: their own), softmax output, IC gate τ₀ = 0.05 (0.02 real data)"],
     ["Collocation", "6,000 curvature-weighted (forward); 2,000 uniform (inverse, real)"],
     ["Phase 1", "Adam 4,000 steps, warm-up 1,000 to 2e-4 then cosine to 8e-6, clip 1.0, λ = 10"],
     ["Phase 2", "Adam 4,000 steps, cosine 8e-6 → 3e-7, clip 0.5, λ: 10 → 1"],
@@ -323,18 +359,18 @@ table(s, 0.75, 1.6, [2.6, 9.4], [
     ["Real data", "physics weight 1,000; β, σ, γ start at 1, 1, 0.5"],
     ["Precision", "float64 throughout; 10 seeds per setting"]], size=14, rowh=0.52, left=2)
 
-s = slide("The WIRE-P activation", "Five trainable parameters per neuron; in training they move less than 5 percent, so the fixed "
-          "asymmetric shape does the work.", "Backup")
+s = slide("The WIRE-P activation", "Five trainable parameters per neuron (omega, b, s, p, alpha); the phase phi is tied to alpha and omega, "
+          "which makes the shape asymmetric.", "Backup")
 text(s, 0.55, 1.55, 12.2, 0.6, "ψ(x) = cos(ωz + φ) · (1 + αz²)⁻ᵖ ,     z = (x − b)/s ,     φ = arctan(αω)",
      size=24, font="Cambria Math", italic=True, color=NAVY, align=PP_ALIGN.CENTER)
 pic(s, P("fig_activation_admissibility.png"), 0.55, 2.3, w=12.25, h=3.4)
 bullets(s, 0.75, 5.9, 12.0, 1.0, ["Cosine wave inside a slowly decaying envelope; the tied phase φ makes it asymmetric",
-                                  "5 trainable parameters per neuron; they move < 5 % in training"], size=16, space=6)
+                                  "5 trainable parameters per neuron: ω, b, s, p, α"], size=16, space=6)
 
 wide("Ablation: removing the phase φ raises the error", P("fig_phase_pairs.png"),
      "Each line = one seed, same network with and without φ.", [
-         "Lower error with the phase in **29 of 30** pairs (1.6 – 2.3 ×)",
-         "A zero-mean version gives the same error: the asymmetric shape helps, not wavelet theory"],
+         "Lower error with the phase in **29 of 30** pairs (1.6 – 2.2 ×)",
+         "A zero-mean version (WIRE-P-A) gives a similar error: wavelet admissibility is not what helps"],
      "Paired by seed.", "Backup", fig_h=3.8, size=16)
 
 prs.save(OUT)

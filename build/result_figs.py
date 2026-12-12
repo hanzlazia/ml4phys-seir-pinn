@@ -116,6 +116,35 @@ def fig_failure():
     return out
 
 
+def fig_physics_weight():
+    """E4 (physics weight 1) against E6 (physics weight 100): failed runs out of 90 per activation."""
+    if "E6_inverse_w100" not in set(df.exp):
+        return
+    acts = ["WIRE-P", "Tanh", "Sigmoid"]
+    fig, ax = plt.subplots(figsize=(6.8, 3.4))
+    w = 0.36
+    for k, (exp, lab, c) in enumerate((("E4_inverse", "physics weight 1 (default)", "#8a8a8a"),
+                                       ("E6_inverse_w100", "physics weight 100", "#1a6eb5"))):
+        for i, a in enumerate(acts):
+            s = df[(df.exp == exp) & (df.act == a)]
+            f, n = int((s.beta_err > 50).sum()), len(s)
+            lo, hi = wilson(f, n)
+            x = i + (k - 0.5) * w
+            ax.bar(x, 100 * f / n, w * 0.9, color=c, label=lab if i == 0 else None)
+            ax.plot([x, x], [100 * lo, 100 * hi], color="k", lw=0.9)
+            ax.text(x, 100 * hi + 2, f"{f}/{n}", ha="center", fontsize=8)
+    ax.set_xticks(range(len(acts)))
+    ax.set_xticklabels(acts)
+    ax.set_ylabel("Failed runs (%)")
+    ax.set_ylim(0, 105)
+    ax.legend(loc="upper left", fontsize=8)
+    ax.set_title("Inverse problem, 90 runs per bar (3 diseases $\\times$ 3 noise levels $\\times$ 10 seeds); 95% Wilson intervals",
+                 fontsize=8.5)
+    fig.tight_layout()
+    fig.savefig(os.path.join(FIG, "fig_physics_weight.png"), dpi=300)
+    plt.close(fig)
+
+
 def fig_phase():
     fig, axes = plt.subplots(1, 3, figsize=(8.6, 3.2), sharey=False)
     for ax, d in zip(axes, DIS):
@@ -351,7 +380,7 @@ def fig_loss(exp="E1_main", acts=("MV-Morlet", "WIRE-P")):
 
 
 if __name__ == "__main__":
-    fig_failure(); fig_forest(); fig_phase(); fig_schedule()
+    fig_failure(); fig_forest(); fig_phase(); fig_schedule(); fig_physics_weight()
     with plt.rc_context(STYLE_B):
         fig_activation()
     if os.path.isdir(os.path.join(ROOT, "E1_main")):

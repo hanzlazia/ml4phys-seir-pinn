@@ -91,6 +91,7 @@ def setup_inverse(j, device):
     prob = core.Problem(dis, tau_c, torch.ones_like(tau_c),
                         torch.tensor((t_obs / T).reshape(-1, 1), dtype=DTYPE, device=device),
                         torch.tensor(I_obs.reshape(-1, 1), dtype=DTYPE, device=device), [2], cs, rates, device)
+    prob.w_phys = float(j.get("w_phys", 1.0))  # E4: 1 (default); E6: 100 (stronger physics term)
     return dis, prob, cs, 0.05
 
 

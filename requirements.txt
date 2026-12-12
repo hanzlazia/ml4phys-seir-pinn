@@ -1,8 +1,9 @@
-torch>=2.0
-numpy>=1.24
-scipy>=1.10
-pandas>=2.0
-matplotlib>=3.7
-pytest
-qrcode>=7
-python-pptx>=1.0
+# tested versions in brackets (README, Environment)
+torch>=2.0          # 2.14
+numpy>=1.24         # 2.5
+scipy>=1.10         # 1.18
+pandas>=2.0         # 3.0
+matplotlib>=3.7     # 3.11
+pillow>=9           # 13
+python-pptx>=1.0    # 1.0
+qrcode>=7           # 8

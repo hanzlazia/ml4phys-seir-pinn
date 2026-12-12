@@ -29,7 +29,7 @@ ACOL = {"WIRE-P": TEAL, "WIRE-P-A": "#7FA6D6", "WIRE-P(phi=0)": "#B4CBE8", "MV-M
 DIS = ["Hantavirus", "SARS-2003", "COVID-19"]
 
 plt.rcParams.update({
-    "font.family": "Segoe UI", "mathtext.fontset": "cm", "font.size": 12,
+    "font.family": ["Segoe UI", "DejaVu Sans"], "mathtext.fontset": "cm", "font.size": 12,
     "axes.spines.top": False, "axes.spines.right": False, "axes.linewidth": 0.8,
     "axes.edgecolor": "#5B6770", "axes.labelcolor": INK, "xtick.color": "#5B6770", "ytick.color": "#5B6770",
     "legend.frameon": False, "savefig.dpi": 250, "axes.facecolor": "none", "figure.facecolor": "none",
@@ -156,6 +156,9 @@ def fig_qr(url):
     img.save(os.path.join(FIG, "qr.png")); print("wrote qr.png")
 
 if __name__ == "__main__":
-    fig_seir_flow(); fig_observed_hidden(); fig_why_pinn()
-    if len(sys.argv) > 1:
-        fig_qr(sys.argv[1])
+    fig_seir_flow(); fig_observed_hidden()
+    if os.path.isdir(os.path.join(RES, "E4_inverse")):
+        fig_why_pinn()
+    else:
+        print("raw per-run files not found (results/E4_inverse): why_*.png skipped, see README")
+    fig_qr(sys.argv[1] if len(sys.argv) > 1 else "https://github.com/hanzlazia/ml4phys-seir-pinn")

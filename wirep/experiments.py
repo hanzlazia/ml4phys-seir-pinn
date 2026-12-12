@@ -37,4 +37,11 @@ def all_jobs():
             for a in CORE:
                 J.append(dict(exp="E3_arch", kind="forward", disease=d, act=a, seed=s,
                               layers=[1, 32, 32, 32, 4]))
+    # E6: E4 repeated with physics weight 100 instead of 1 (fairness check: does tanh still collapse?)
+    for s in SEEDS:
+        for nz in (0.0, 0.05, 0.10):
+            for d in DISEASES:
+                for a in ["WIRE-P", "Tanh", "Sigmoid"]:
+                    J.append(dict(exp="E6_inverse_w100", kind="inverse", disease=d, act=a, seed=s, noise=nz,
+                                  w_phys=100.0))
     return J

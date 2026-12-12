@@ -31,6 +31,7 @@ def main():
     ap.add_argument("--name", default="w")
     ap.add_argument("--only", default="", help="comma-separated experiment prefixes")
     ap.add_argument("--light-only", action="store_true", help="CPU workers: skip wavelet activations")
+    ap.add_argument("--skip-light", action="store_true", help="GPU workers: run only wavelet activations")
     a = ap.parse_args()
     torch.set_num_threads(a.threads)
     dev = torch.device(a.device)
@@ -41,7 +42,8 @@ def main():
     for j in all_jobs():
         if only and not any(j["exp"].startswith(o) for o in only):
             continue
-        if a.light_only and ("Morlet" in j["act"] or "WIRE" in j["act"]):
+        wave = "Morlet" in j["act"] or "WIRE" in j["act"]
+        if (a.light_only and wave) or (a.skip_light and not wave):
             continue
         jid = job_id(j)
         if os.path.exists(out_paths(a.root, j)[0]) or not claim(lock_dir, jid):
