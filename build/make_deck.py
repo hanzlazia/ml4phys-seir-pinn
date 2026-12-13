@@ -39,6 +39,21 @@ def MED_BETA(exp, act, ok_only=True):
     assert len(s) == 90, f"{exp} {act}: {len(s)} runs in results/all_results.csv, expected 90"
     s = s[s.beta_err <= 50] if ok_only else s
     return float(s.beta_err.median())
+def SEEDF(exp, act):
+    # seed-groups (disease x seed) with a failed run; failures repeat across noise levels, so these are the independent units
+    s = _df[(_df.exp == exp) & (_df.act == act)].assign(f=lambda x: x.beta_err > 50).groupby(["disease", "seed"]).f.any()
+    assert len(s) == 30
+    return int(s.sum())
+def SEED_P(exp, a, b="WIRE-P"):
+    from scipy.stats import fisher_exact
+    ka, kb = SEEDF(exp, a), SEEDF(exp, b)
+    return fisher_exact([[kb, 30 - kb], [ka, 30 - ka]])[1]
+def SCI(x):
+    # 3.3e-05 -> "3 × 10⁻⁵" (rounded up, so "p ≤" stays true)
+    import math
+    e = math.floor(math.log10(x)); m = math.ceil(x / 10 ** e)
+    if m == 10: m, e = 1, e + 1
+    return f"{m} × 10" + "".join("⁰¹²³⁴⁵⁶⁷⁸⁹⁻"["0123456789-".index(c)] for c in str(e))
 P = lambda n: os.path.join(FIG, "results", n)
 
 
@@ -174,7 +189,7 @@ side("The problem: we only see the sick people", F("observed_hidden.png"),
          "In a real outbreak only **I(t)** is counted, and the counts are noisy",
          "**S, E, R** are never measured",
          "The rates **β, γ** are unknown",
-         "Goal: find **β, γ** and the hidden **S, E, R** from I(t) alone"],
+         "Goal: find **β, γ** and the hidden **S, E, R** from I(t)  (σ, N and the starting values are known)"],
      "Data are synthetic, made with an accurate ODE solver, so the true answer is known and we can measure the error.", A, fig_w=6.9)
 
 # ═══════════════════════════════════════════════ 4 why PINN
@@ -224,7 +239,7 @@ wide("Result: the PINN reproduces the epidemic curve", P("fig_forward_wirep.png"
 # ═══════════════════════════════════════════════ 7b inverse architecture
 side("Inverse problem: only I(t) is given, β and γ are learned", P("model_architecture_inverse.png"),
      "Same network. Red dots: the only data.  Red box i(τ): the only output compared with data.", [
-         "Data: only I(t), one point every 2 days, with 0, 5 or 10 % noise; S, E, R never given",
+         "Data: only I(t), one point every 2 days (150 – 200 points), 0, 5 or 10 % noise; S, E, R never given; σ, N, E₀, I₀ known",
          "β, γ unknown: two extra trainable numbers, start at **0.2 and 0.1** for every disease (for SARS-2003 γ = 0.1 is the true value)",
          "Data loss: only i(t) vs the dots;  physics loss: all four SEIR equations with the current β, γ",
          "One optimiser updates the weights **and** β, γ; after training read β, γ and S, E, R"],
@@ -239,7 +254,8 @@ wide("Result: from I(t) alone, the PINN finds β and the hidden S, R", P("fig_in
          "Over all runs: median β error **2.5 %** (clean data), **12 %** (10 % noise)",
          "But tanh fits I(t) just as well and still gets β completely wrong → **does the activation matter?**"],
      "COVID-19, 5 percent noise, seed 7: the first seed of the list where tanh collapsed and WIRE-P did not (tanh collapsed in "
-     "6 of 10 seeds here). The tanh run is the bridge to part 3: it fits the data perfectly but beta goes to zero.",
+     "6 of 10 seeds here). The tanh run is the bridge to part 3: it fits the data perfectly but beta and gamma go to zero. "
+     "Not from I(t) alone in the strict sense: sigma, N and the starting values E0, I0 are given.",
      B, fig_h=3.5)
 
 # ═══════════════════════════════════════════════ 9 fair test
@@ -263,8 +279,10 @@ wide("Forward problem: WIRE-P has the lowest error on 2 of 3 diseases", P("fig_f
      "Each dot = error of WIRE-P ÷ error of another activation.  Left of 1 = WIRE-P is better.", [
          "Blue: WIRE-P clearly better,  grey: no real difference,  red: WIRE-P worse",
          "Hantavirus and COVID-19: about **1.7 ×** lower error than tanh",
-         "SARS-2003: sigmoid is better; WIRE-P only 5th of 11 by median (grey ones: no real difference)"],
-     "Error ratio with a 95 percent bootstrap interval over ten seeds.", C, fig_h=3.7, size=16)
+         "SARS-2003: sigmoid is better; WIRE-P only 5th of 11 by median (grey ones: no real difference)",
+         "All errors 0.05 – 0.2 %; noisy anchors: all equal; smaller network: WIRE-P ≈ MV-Morlet"],
+     "Error ratio with a 95 percent bootstrap interval over ten seeds. Noisy anchors (E2): 1 - 3 percent error for every activation, "
+     "set by the noise. Smaller 3 x 32 network (E3): WIRE-P and MV-Morlet equal. Numbers: python reproduce.py numbers.", C, fig_h=3.7, size=16)
 
 # ═══════════════════════════════════════════════ 11 training loss
 wide("Training loss: WIRE-P reaches a lower final loss", P("fig_loss_wirep_morlet.png"),
@@ -279,10 +297,13 @@ side("Inverse problem: with the default loss, the activation decides success", P
      "Bar = % of runs where β ended more than 50 % wrong.", [
          "Failed runs out of 90:\n**WIRE-P 3**,  WIRE-P-A 6,  MV-Morlet 51,  tanh 54,  sigmoid 60",
          "Others fail even with clean data (blue bars): not a noise problem",
-         "Fisher exact test vs WIRE-P: p < 10⁻¹⁵ for MV-Morlet, tanh, sigmoid (WIRE-P-A: p = 0.5)",
+         f"Per seed (failures repeat over noise levels): WIRE-P {SEEDF('E4_inverse', 'WIRE-P')} of 30 seeds vs "
+         f"{min(SEEDF('E4_inverse', a) for a in ('MV-Morlet', 'Tanh', 'Sigmoid'))} – {max(SEEDF('E4_inverse', a) for a in ('MV-Morlet', 'Tanh', 'Sigmoid'))}, "
+         f"Fisher p ≤ {SCI(max(SEED_P('E4_inverse', a) for a in ('MV-Morlet', 'Tanh', 'Sigmoid')))} (WIRE-P-A: p = {SEED_P('E4_inverse', 'WIRE-P-A'):.1f})",
          "Same picture with a 20 % threshold (WIRE-P 9, others 54 – 62); γ fails in 9 of 90 for WIRE-P",
-         "98 of 114 failed tanh / sigmoid runs collapse to β ≈ 0: they fit I(t) and ignore the equations"],
-     "3 diseases x 3 noise levels x 10 seeds per activation. Failed tanh runs collapse to beta near zero while still fitting I(t).",
+         "98 of 114 failed tanh / sigmoid runs collapse to β ≈ 0 and γ ≈ 0: they fit I(t) and ignore the equations"],
+     "3 diseases x 3 noise levels x 10 seeds per activation. The test is done per seed (30 units), not per run (90), because "
+     "the same seeds fail at all noise levels. Failed runs collapse to beta and gamma near zero while still fitting I(t).",
      C, fig_w=7.4)
 
 # ═══════════════════════════════════════════════ 13b fairness check (E6)
@@ -293,13 +314,17 @@ side("Fairness check: a stronger physics term rescues tanh", P("fig_physics_weig
          f"sigmoid {FAILS('E4_inverse', 'Sigmoid')} → {FAILS('E6_inverse_w100', 'Sigmoid')}",
          f"Median β error of successful runs: WIRE-P {MED_BETA('E4_inverse', 'WIRE-P'):.1f} % → {MED_BETA('E6_inverse_w100', 'WIRE-P'):.1f} %,  "
          f"tanh → {MED_BETA('E6_inverse_w100', 'Tanh'):.1f} %",
-         "Tanh: the collapse came mostly from the weak physics term. Sigmoid still fails. Only WIRE-P has (almost) no failures at both weights (tanh 11 vs 0: p < 0.001)"],
-     "Same 90 settings as the previous slide, only the physics weight changed from 1 to 100.", C, fig_w=7.4)
+         f"Tanh: the collapse came mostly from the weak physics term; WIRE-P vs tanh per seed {SEEDF('E6_inverse_w100', 'WIRE-P')} vs "
+         f"{SEEDF('E6_inverse_w100', 'Tanh')} of 30, p = {SEED_P('E6_inverse_w100', 'Tanh'):.2f}: not significant. Sigmoid still fails"],
+     "Same 90 settings as the previous slide, only the physics weight changed from 1 to 100. Only three activations were run at "
+     "weight 100 (WIRE-P-A and MV-Morlet not), and no activation got its own learning-rate tuning.", C, fig_w=7.4)
 
 # ═══════════════════════════════════════════════ 13 real data
 s = slide("Real outbreak: 1978 boarding-school influenza",
           "763 pupils, 14 daily counts; train on days 1 to 10, forecast 11 to 14; beta, sigma, gamma all learned. WIRE-P lands on the "
           "least-squares solution in 9 of 10 seeds (R0 14.2 vs 13.4). tanh and Morlet find another solution (R0 3.9, sigma about 1,000). "
+          "R0 is weakly identified: least squares with sigma fixed gives R0 13.4 (fit RMSE 11.9) down to 3.8 (fit RMSE 14.1), "
+          "so matching least squares is not proof of the true R0. Pupils 'confined to bed' are not exactly I(t). "
           "SIREN forecasts best but fits worse. The ODE re-integrated with WIRE-P's rates has RMSE fit 14.3, worse than least squares 11.9. "
           "No method forecasts the tail well.", C)
 pic(s, P("fig_real_boarding_school.png"), 0.45, 1.55, w=6.9, h=4.95)
@@ -312,21 +337,22 @@ table(s, 7.75, 1.75, [2.1, 1.05, 1.15, 0.8], [
     ["SIREN", "14.2", "18.4", "10.2"],
     ["MV-Morlet", "14.1", "24.2", "3.9"],
     ["tanh", "14.0", "24.6", "3.9"]], size=14, rowh=0.46, hl=2)
-bullets(s, 7.75, 5.1, 5.1, 2.1, ["R₀ of WIRE-P near least squares (14 vs 13, 9 of 10 seeds); Fourier and WIRE-P-A too",
+bullets(s, 7.75, 5.1, 5.1, 2.1, ["WIRE-P finds the best least-squares fit, but R₀ is weakly identified: R₀ 3.8 fits almost as well (RMSE 14.1 vs 11.9)",
                                   "**Limit:** one small data set; no method forecasts the last 4 days well"], size=15, space=10)
 
 # ═══════════════════════════════════════════════ 14 conclusions
 s = slide("Conclusions", "Main evidence is the inverse problem. State the limits before being asked.", D)
-cols = [("What we showed", BLUE, ["A PINN finds β, γ and the hidden S, E, R from noisy I(t) alone (WIRE-P: β wrong in 3, γ in 9 of 90 runs)",
-                                  "Physics weight 1: the activation decides success, 3 vs 51 – 60 failures of 90",
+cols = [("What we showed", BLUE, ["A PINN finds β, γ and the hidden S, E, R from noisy I(t), σ and starting values given (WIRE-P: β wrong in 3, γ in 9 of 90 runs)",
+                                  f"Physics weight 1: the activation decides success, 3 vs 51 – 60 failures of 90 ({SEEDF('E4_inverse', 'WIRE-P')} vs 19 – 22 of 30 seeds)",
                                   f"Physics weight 100: WIRE-P {FAILS('E6_inverse_w100', 'WIRE-P')}, tanh {FAILS('E6_inverse_w100', 'Tanh')}, "
-                                  f"sigmoid {FAILS('E6_inverse_w100', 'Sigmoid')} failures of 90",
-                                  "Real 1978 data: R₀ near least squares (also Fourier, WIRE-P-A)"]),
+                                  f"sigmoid {FAILS('E6_inverse_w100', 'Sigmoid')} failures of 90 (WIRE-P vs tanh: not significant)",
+                                  "Real 1978 data: best least-squares fit, but R₀ weakly identified"]),
         ("Limits", RED, ["WIRE-P is 3 – 8 × slower than tanh (5.7 × on the same CPU)",
                          "Not best on every disease (SARS-2003: 5th of 11)",
                          f"With physics weight 100, tanh also works ({90-FAILS('E6_inverse_w100', 'Tanh')} of 90 runs)",
-                         "Least squares is still better on this small, known model"]),
-        ("Next", NAVY, ["Why does a weak physics term let tanh / sigmoid collapse to β → 0?",
+                         "Least squares is still better on this small, known model",
+                         "Weight 100 run for 3 activations only; no per-activation tuning"]),
+        ("Next", NAVY, ["Why does a weak physics term let tanh / sigmoid collapse to β, γ → 0?",
                         "More real outbreaks: COVID-19, measles, Ebola",
                         "Same method for DNA-degradation kinetics"])]
 for k, (t, col, pts) in enumerate(cols):

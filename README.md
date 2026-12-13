@@ -6,27 +6,28 @@
 
 ## Question
 
-Can a neural network that has to obey the SEIR equations learn an outbreak from sparse, noisy counts of infected people, and recover what is never observed (the rates β, γ and the S, E, R compartments)? Does the activation function decide whether this works?
+Can a neural network that has to obey the SEIR equations learn an outbreak from noisy counts of infected people (one point every 2 days; σ, N and the starting values E₀, I₀ are given), and recover what is never observed (the rates β, γ and the S, E, R compartments)? Does the activation function decide whether this works?
 
 ## Main findings
 
 | | Result |
 |---|---|
-| Inverse problem (learn β, γ from noisy I(t)), physics weight 1 | failed runs out of 90: **WIRE-P 3**, WIRE-P-A 6, MV-Morlet 51, tanh 54, sigmoid 60 |
-| Same, physics weight 100 (fairness check, E6) | failed runs out of 90: **WIRE-P 0**, tanh 11, sigmoid 66 |
-| Forward problem (equations + 24 exact samples of S, E, I, R) | lowest error on Hantavirus and COVID-19 (about 1.7 × lower than tanh); on SARS-2003 WIRE-P is only 5th of 11 (sigmoid, MV-Morlet, tanh and MV-Morlet+ have lower median error) |
-| Real data (1978 boarding-school influenza) | WIRE-P's R₀ is near the least-squares value (14.2 vs 13.4, in 9 of 10 seeds), as are Fourier features and WIRE-P-A; SIREN forecasts best; no method forecasts the last 4 days well |
+| Inverse problem (learn β, γ from noisy I(t)), physics weight 1 | failed runs out of 90: **WIRE-P 3**, WIRE-P-A 6, MV-Morlet 51, tanh 54, sigmoid 60; per seed (30 independent units): WIRE-P 3 vs 19 – 22, Fisher p ≤ 4 × 10⁻⁵ |
+| Same, physics weight 100 (fairness check, E6) | failed runs out of 90: **WIRE-P 0**, tanh 11, sigmoid 66; per seed WIRE-P 0 vs tanh 4 of 30, p = 0.11 (not significant) |
+| Forward problem (equations + 24 exact samples of S, E, I, R) | lowest error on Hantavirus and COVID-19 (about 1.7 × lower than tanh); on SARS-2003 WIRE-P is only 5th of 11 (sigmoid, MV-Morlet, tanh and MV-Morlet+ have lower median error). All errors are 0.05 – 0.2 %; with 2 – 5 % noisy anchors (E2) all activations are equal, and with a smaller 3 × 32 network (E3) WIRE-P ≈ MV-Morlet |
+| Real data (1978 boarding-school influenza) | WIRE-P lands on the best least-squares fit (R₀ 14.2 vs 13.4, in 9 of 10 seeds), as do Fourier features and WIRE-P-A. But R₀ is weakly identified by 10 points: least squares with σ fixed large gives R₀ 3.8 at RMSE 14.1 (vs 11.9), so matching least squares is not proof of the true R₀. SIREN forecasts best; no method forecasts the last 4 days well |
 | Phase ablation | lower error with the tied phase in 29 of 30 paired runs |
 | Cost | WIRE-P is 3 to 8 × slower than tanh in wall-clock time on shared, mixed CPU/GPU hardware; on the same CPU (inverse problem) 5.7 × |
 
 **Limits, stated plainly.**
-- With the default physics weight (1) most failed tanh and sigmoid runs (98 of 114) collapse to β̂ ≈ 0: they fit I(t) and give up on the equations. With weight 100 (E6) tanh is mostly rescued (54 → 11 failures; successful runs: median β error 0.7 % vs 0.6 % for WIRE-P), sigmoid is not (60 → 66), and WIRE-P has 0 failures (Fisher test vs tanh p < 0.001). So for tanh the large gap at weight 1 comes mainly from the weak physics term, not from the activation alone; WIRE-P is the only activation that works at both weights.
+- With the default physics weight (1) most failed tanh and sigmoid runs (98 of 114) collapse to β̂ ≈ 0 and γ̂ ≈ 0 (all 98): they fit I(t) and give up on the equations. With weight 100 (E6) tanh is mostly rescued (54 → 11 failures; successful runs: median β error 0.7 % vs 0.6 % for WIRE-P), sigmoid is not (60 → 66), and WIRE-P has 0 failures. The 11 tanh failures come from only 4 of 30 seeds (a failing seed fails at every noise level), so the fair test is per seed: 0/30 vs 4/30, Fisher p = 0.11, not significant. So for tanh the large gap at weight 1 comes mainly from the weak physics term, not from the activation. Weight 100 was run for WIRE-P, tanh and sigmoid only (not WIRE-P-A or MV-Morlet).
 - "Failed" means β̂ more than 50 % wrong. The picture is the same at 20 % (WIRE-P 9 failures, the others 54 to 62) and 30 %; `python reproduce.py numbers` prints 10, 20, 30 and 50 %. γ̂ is more than 50 % wrong in 9 of 90 WIRE-P runs; WIRE-P's median γ error is 3 % (clean), 5 % (5 % noise), 19 % (10 % noise).
 - The initial guess β = 0.2, γ = 0.1 is the same for every disease; for SARS-2003 γ = 0.1 is the true value.
-- The inverse hyper-parameters (physics weight 1, rate learning rate × 50) were not tuned per activation.
+- The inverse hyper-parameters (physics weight 1, rate learning rate × 50) were not tuned per activation, and WIRE-P has 1,280 more trainable parameters than tanh (a parameter-matched control, MV-Morlet+, exists for the forward problem only).
+- All significance tests count seeds (3 diseases × 10 seeds = 30 units per activation), not runs: the same seeds tend to fail at all three noise levels.
 - The zero-mean variant WIRE-P-A fails 6 of 90 runs against 3 of 90 for WIRE-P (p = 0.5): wavelet admissibility does not explain the result. The phase ablation (WIRE-P without φ) was run on the forward problem only.
 - The forward problem gives the network 24 noise-free samples of all four compartments, so it is a benchmark of fit + physics, not a pure ODE solve.
-- On this small, known model classical least squares is more accurate and faster than any PINN. On the 1978 data the ODE re-integrated with WIRE-P's learned rates fits worse (RMSE 14.3) than least squares (11.9).
+- On this small, known model classical least squares is more accurate and faster than any PINN. On the 1978 data the ODE re-integrated with WIRE-P's learned rates fits worse (RMSE 14.3) than least squares (11.9), and the counts are pupils confined to bed, which is not exactly the I compartment.
 
 ## Check the slides: from seconds to days
 

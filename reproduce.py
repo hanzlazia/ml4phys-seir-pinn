@@ -75,6 +75,39 @@ def lsq_slide4():
     return np.exp(best.x)
 
 
+def seed_fails(df, act):
+    """Seed-groups (disease x seed, 30 per activation) with a failed run at any noise level.
+    Failures repeat across the 3 noise levels of the same seed, so the 90 runs are not 90 independent units."""
+    s = df[df.act == act].assign(fail=lambda x: x.beta_err > 50).groupby(["disease", "seed"]).fail.any()
+    return int(s.sum()), len(s)
+
+
+def lsq_real_profile(sigmas=(0.63, 1, 2, 5, 20, 100, 1000)):
+    """Least squares on days 1-10 of the 1978 data with sigma FIXED: shows how weakly the data pin down R0."""
+    from scipy.integrate import odeint
+    from scipy.optimize import least_squares
+    from wirep.data import REAL_DATASETS
+    import warnings
+    ds = REAL_DATASETS["BoardingSchool-1978"]
+    N = ds["N"]
+    t, y = np.asarray(ds["t"], float), np.asarray(ds["I"], float)
+    tr = t <= ds["train_days"]
+
+    def sim(b, s, g, tt):
+        f = lambda u, _: [-b * u[0] * u[2] / N, b * u[0] * u[2] / N - s * u[1], s * u[1] - g * u[2], g * u[2]]
+        return odeint(f, [N - 1, 0, 1, 0], np.concatenate([[0], tt]), rtol=1e-10, atol=1e-10)[1:, 2]
+    out = []
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for s in sigmas:
+            best = min((least_squares(lambda q: sim(np.exp(q[0]), s, np.exp(q[1]), t[tr]) - y[tr], np.log([b0, g0]))
+                        for b0 in (0.5, 1, 2, 5, 10) for g0 in (0.1, 0.3, 0.5, 1)), key=lambda r: r.cost)
+            b, g = np.exp(best.x)
+            pr = sim(b, s, g, t)
+            out.append((s, b / g, float(np.sqrt(np.mean((pr[tr] - y[tr]) ** 2)))))
+    return out
+
+
 def numbers():
     from scipy.stats import fisher_exact
     d = pd.read_csv(CSV)
@@ -120,6 +153,12 @@ def numbers():
         print(f"  {dis_:11s} ratio {ratio:.2f}  (tanh/WIRE-P = {1 / ratio:.2f})   lower median error than WIRE-P: "
               f"{', '.join(better) if better else 'none'}")
 
+    print("  noisy anchors (E2) and smaller 3x32 network (E3): median error (%) per disease")
+    for ex in ("E2_noise", "E3_arch"):
+        q = d[d.exp == ex].pivot_table(index=["disease", "noise"], columns="act", values="mean_rel", aggfunc="median") * 100
+        for (dis_, nz), r in q.iterrows():
+            print(f"    {ex:8s} {dis_:11s} noise {nz:.2f}: " + ", ".join(f"{a} {v:.2f}" for a, v in r.items()))
+
     print("\nSlide 12  final training loss, WIRE-P < MV-Morlet in paired runs (E1)")
     fl = e1.pivot_table(index=["disease", "seed"], columns="act", values="final_loss")
     print(f"  {(fl['WIRE-P'] < fl['MV-Morlet']).sum()} of {len(fl)}")
@@ -129,6 +168,12 @@ def numbers():
     for a in ("WIRE-P", "WIRE-P-A", "MV-Morlet", "Tanh", "Sigmoid"):
         pv = "" if a == "WIRE-P" else f"   p = {fisher_exact([[f['WIRE-P'], 90 - f['WIRE-P']], [f[a], 90 - f[a]]])[1]:.1e}"
         print(f"  {a:10s} {int(f[a]):3d}{pv}")
+    print("  per seed (30 independent units = 3 diseases x 10 seeds; a seed that fails usually fails at every noise level):")
+    k0, n0 = seed_fails(inv, "WIRE-P")
+    for a in ("WIRE-P", "WIRE-P-A", "MV-Morlet", "Tanh", "Sigmoid"):
+        k, n = seed_fails(inv, a)
+        pv = "" if a == "WIRE-P" else f"   p = {fisher_exact([[k0, n0 - k0], [k, n - k]])[1]:.1e}"
+        print(f"    {a:10s} {k:2d} of {n} seeds{pv}")
     print("  threshold sensitivity, failed runs (beta error > threshold):")
     for thr in (10, 20, 30, 50):
         c = inv.assign(fail=inv.beta_err > thr).groupby("act").fail.sum()
@@ -136,7 +181,8 @@ def numbers():
     c = inv.assign(fail=inv.gamma_err > 50).groupby("act").fail.sum()
     print("  gamma error > 50 %: " + ", ".join(f"{a} {int(c[a])}" for a in ("WIRE-P", "WIRE-P-A", "MV-Morlet", "Tanh", "Sigmoid")))
     col = inv[(inv.beta_err > 50) & inv.act.isin(["Tanh", "Sigmoid"])]
-    print(f"  failed tanh/sigmoid runs with beta_hat < 1e-3 (collapse to zero): {(col.hat_beta < 1e-3).sum()} of {len(col)}")
+    print(f"  failed tanh/sigmoid runs with beta_hat < 1e-3 (collapse to zero): {(col.hat_beta < 1e-3).sum()} of {len(col)}"
+          f"; of these, gamma_hat < 1e-3 too: {((col.hat_beta < 1e-3) & (col.hat_gamma < 1e-3)).sum()}")
 
     print("\nSlide 14  fairness check: failed runs out of 90 (beta error > 50 %), physics weight 1 (E4) -> 100 (E6)")
     if "E6_inverse_w100" in set(d.exp):
@@ -148,10 +194,12 @@ def numbers():
             print(f"  {a:8s} {f4:3d} -> {f6:3d} of {len(s6)}   median beta error of successful runs "
                   f"{ok4.beta_err.median():.1f} % -> {ok6.beta_err.median():.1f} %   gamma error > 50 %: "
                   f"{int((s4.gamma_err > 50).sum())} -> {int((s6.gamma_err > 50).sum())}")
-        g6 = e6.assign(fail=e6.beta_err > 50).groupby("act").fail.sum()
+        k0, n0 = seed_fails(e6, "WIRE-P")
         for a in ("Tanh", "Sigmoid"):
-            print(f"  E6 Fisher exact test WIRE-P vs {a}: p = "
-                  f"{fisher_exact([[g6['WIRE-P'], 90 - g6['WIRE-P']], [g6[a], 90 - g6[a]]])[1]:.1e}")
+            k, n = seed_fails(e6, a)
+            print(f"  E6 per seed: WIRE-P {k0} of {n0} vs {a} {k} of {n} failing seeds, Fisher exact p = "
+                  f"{fisher_exact([[k0, n0 - k0], [k, n - k]])[1]:.2g}")
+        print("  (counting the 90 runs as independent would overstate significance: failures repeat across noise levels)")
     else:
         print("  no E6 rows in the table")
 
@@ -166,6 +214,9 @@ def numbers():
               f"ODE with learned rates: fit {r.ode_rmse_train:5.1f}, forecast {r.ode_rmse_test:5.1f};  sigma {r.hat_sigma:.3g}")
     wr = real[real.act == "WIRE-P"]
     print(f"  WIRE-P R0 per seed: {', '.join(f'{v:.1f}' for v in wr.R0)}")
+    print("  R0 profile: least squares with sigma fixed (R0 is weakly identified by 10 data points)")
+    for s_, r0, rm in lsq_real_profile():
+        print(f"    sigma {s_:7.2f}  R0 {r0:5.1f}  RMSE fit {rm:5.1f}")
 
     print("\nSlide 16  training time, WIRE-P / tanh (median wall-clock seconds on shared hardware)")
     for e in ("E1_main", "E4_inverse", "E5_real"):
