@@ -248,14 +248,14 @@ side("Inverse problem: only I(t) is given, β and γ are learned", P("model_arch
      "sigma and the starting values are known. 2,000 uniform collocation points.", B, fig_w=8.0, size=16)
 
 # ═══════════════════════════════════════════════ 8 inverse result
-wide("Result: from I(t) alone, the PINN finds β and the hidden S, R", P("fig_inverse_reconstruction.png"),
+wide("Result: from noisy I(t), the PINN finds β and the hidden S, R", P("fig_inverse_reconstruction.png"),
      "Only the middle curve is given to the network.  Black: truth.  Blue: WIRE-P.  Grey dotted: tanh.", [
          "WIRE-P: β error **3.9 %**, hidden S(t) and R(t) on the true curve",
          "Over all runs: median β error **2.5 %** (clean data), **12 %** (10 % noise)",
          "But tanh fits I(t) just as well and still gets β completely wrong → **does the activation matter?**"],
      "COVID-19, 5 percent noise, seed 7: the first seed of the list where tanh collapsed and WIRE-P did not (tanh collapsed in "
      "6 of 10 seeds here). The tanh run is the bridge to part 3: it fits the data perfectly but beta and gamma go to zero. "
-     "Not from I(t) alone in the strict sense: sigma, N and the starting values E0, I0 are given.",
+     "sigma, N and the starting values E0, I0 are given; only beta and gamma are learned.",
      B, fig_h=3.5)
 
 # ═══════════════════════════════════════════════ 9 fair test
