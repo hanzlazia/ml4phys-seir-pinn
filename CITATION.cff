@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "If you use this code or the results table, please cite it as below."
+type: software
+title: "Physics-informed neural networks for the SEIR epidemic model with a wavelet activation (WIRE-P)"
+authors:
+  - given-names: Muhammad
+    family-names: Hanzla
+    affiliation: "Department of Physics, Sungkyunkwan University"
+repository-code: "https://github.com/hanzlazia/ml4phys-seir-pinn"
+license: MIT
+version: "1.1"
+date-released: "2026-12-13"
+keywords:
+  - physics-informed neural networks
+  - PINN
+  - SEIR model
+  - epidemiology
+  - inverse problems
+  - activation functions
+  - PyTorch

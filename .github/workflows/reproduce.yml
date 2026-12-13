@@ -1,0 +1,53 @@
+name: Reproduce
+
+# Level 1 and 2 of the README on a clean Linux machine: every slide number from the results
+# table and every table-based result figure. Runs on each push and can be started by hand.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  reproduce:
+    name: Slide numbers and figures
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies (CPU-only PyTorch)
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+
+      - name: "Level 1: python reproduce.py numbers"
+        run: |
+          python reproduce.py numbers | tee numbers.txt
+          # key results shown on the slides must come out of the table unchanged
+          grep -F "runs: 1520" numbers.txt
+          grep -F "Tanh       20 of 30 seeds" numbers.txt
+          grep -F "WIRE-P 0 of 30 vs Tanh 4 of 30 failing seeds, Fisher exact p = 0.11" numbers.txt
+          grep -F "Least squares RMSE fit  11.9" numbers.txt
+
+      - name: "Level 2: python reproduce.py figures"
+        run: python reproduce.py figures
+
+      - name: Job summary
+        if: always()
+        run: |
+          echo '### Slide numbers reproduced from `results/all_results.csv`' >> "$GITHUB_STEP_SUMMARY"
+          echo '```text' >> "$GITHUB_STEP_SUMMARY"
+          cat numbers.txt >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reproduced-figures
+          path: figs/results/*.png
